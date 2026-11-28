@@ -88,6 +88,27 @@ public class DataRepository {
     public record TerritoryInfo(String code, Integer sector, Integer size, Integer density, Integer slots,
                                 Integer respect, List<String> neighbors) { }
 
+    /** Known faction names: YABA / prospect factions first, then looked-up names newer than maxAgeDays. */
+    public Map<Long, String> factionNames(Collection<Long> ids, int maxAgeDays) {
+        Map<Long, String> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        Long[] arr = ids.toArray(new Long[0]);
+        jdbc.sql("SELECT id, name FROM faction_name WHERE id = ANY(?) AND name IS NOT NULL AND updated_at > now() - make_interval(days => ?)")
+                .params(arr, maxAgeDays).query((rs, i) -> Map.entry(rs.getLong(1), rs.getString(2))).list()
+                .forEach(e -> out.put(e.getKey(), e.getValue()));
+        jdbc.sql("SELECT id, name FROM faction WHERE id = ANY(?) AND name IS NOT NULL")
+                .params((Object) arr).query((rs, i) -> Map.entry(rs.getLong(1), rs.getString(2))).list()
+                .forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
+    public void saveFactionName(long id, String name, String tag) {
+        jdbc.sql("""
+                INSERT INTO faction_name (id, name, tag, updated_at) VALUES (?, ?, ?, now())
+                ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, tag = EXCLUDED.tag, updated_at = now()""")
+                .params(id, name, tag).update();
+    }
+
     public record Racket(String code, String name, Integer level, String reward, Long factionId) { }
 
     @org.springframework.transaction.annotation.Transactional

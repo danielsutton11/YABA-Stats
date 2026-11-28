@@ -182,6 +182,61 @@ public class ApiController {
                 "rackets", rk, "racketsAt", rat == null ? "" : rat.toString());
     }
 
+    // name lookups for the public endpoint: at most NAME_BUDGET new Torn calls per hour, whoever asks
+    private static final int NAME_BUDGET = 200;
+    private final java.util.Deque<Long> nameCalls = new java.util.ArrayDeque<>();
+
+    private synchronized boolean takeNameBudget() {
+        long now = System.currentTimeMillis();
+        while (!nameCalls.isEmpty() && now - nameCalls.peekFirst() > 3_600_000L) nameCalls.pollFirst();
+        if (nameCalls.size() >= NAME_BUDGET) return false;
+        nameCalls.addLast(now);
+        return true;
+    }
+
+    /**
+     * Public, read-only: faction names for up to 100 faction IDs (public Torn data). Names are stored for a week;
+     * unknown ones are looked up from Torn (capped per hour), so a later call fills any still missing.
+     */
+    @CrossOrigin(origins = "https://www.torn.com")
+    @GetMapping("/public/faction-names")
+    public Map<String, Object> publicFactionNames(@RequestParam String ids) throws InterruptedException {
+        List<Long> list = Arrays.stream(ids.split(",")).map(String::trim).filter(x -> x.matches("\\d{1,10}"))
+                .map(Long::parseLong).distinct().limit(100).toList();
+        Map<Long, String> names = new HashMap<>(data.factionNames(list, 7));
+        List<Long> missing = list.stream().filter(id -> !names.containsKey(id)).toList();
+        var exec = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            List<java.util.concurrent.Future<?>> fs = new ArrayList<>();
+            for (long id : missing) {
+                if (!takeNameBudget()) break;
+                fs.add(exec.submit(() -> {
+                    try {
+                        JsonNode j = collector.call("/faction/" + id + "/basic");
+                        JsonNode b = j.has("basic") ? j.get("basic") : j;
+                        String name = b.path("name").asText(null);
+                        if (name != null) {
+                            data.saveFactionName(id, name, b.path("tag").asText(null));
+                            synchronized (names) { names.put(id, name); }
+                        }
+                    } catch (TornApiException e) {   // not found / key trouble: try again another time
+                        org.slf4j.LoggerFactory.getLogger(ApiController.class).info("Faction {} name lookup: {} {}", id, e.code(), e.getMessage());
+                    }
+                    return null;
+                }));
+            }
+            for (var f : fs) {
+                try { f.get(20, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception e) { org.slf4j.LoggerFactory.getLogger(ApiController.class).warn("Faction name lookup failed", e); }
+            }
+        } finally {
+            exec.shutdown();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        list.forEach(id -> { if (names.containsKey(id)) out.put(String.valueOf(id), names.get(id)); });
+        return Map.of("names", out);
+    }
+
     // ------------------------------------------------------------------ runs + reports
 
     @PostMapping("/api/runs/yaba")
