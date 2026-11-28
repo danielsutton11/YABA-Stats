@@ -166,8 +166,20 @@ public class ApiController {
             e.put("s", x.sector()); e.put("r", x.respect()); e.put("n", x.neighbors());
             t.put(x.code(), e);
         }
+        // rackets: territory code -> name, level, reward, owner, daily value ($, null if it can't be worked out)
+        var prices = data.itemPrices();
+        Map<String, Object> rk = new LinkedHashMap<>();
+        for (var r : data.rackets()) {
+            Map<String, Object> e = new LinkedHashMap<>();
+            e.put("name", r.name()); e.put("level", r.level()); e.put("reward", r.reward());
+            e.put("faction", r.factionId());
+            e.put("value", com.dsuttz.yaba.collect.RacketValue.value(r.reward(), prices));
+            rk.put(r.code(), e);
+        }
         var at = data.territoryInfoAt();
-        return Map.of("updatedAt", at == null ? "" : at.toString(), "territories", t);
+        var rat = data.racketsAt();
+        return Map.of("updatedAt", at == null ? "" : at.toString(), "territories", t,
+                "rackets", rk, "racketsAt", rat == null ? "" : rat.toString());
     }
 
     // ------------------------------------------------------------------ runs + reports

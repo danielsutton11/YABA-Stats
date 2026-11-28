@@ -88,6 +88,50 @@ public class DataRepository {
     public record TerritoryInfo(String code, Integer sector, Integer size, Integer density, Integer slots,
                                 Integer respect, List<String> neighbors) { }
 
+    public record Racket(String code, String name, Integer level, String reward, Long factionId) { }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void saveRackets(List<Racket> list) {
+        jdbc.sql("DELETE FROM racket").update();
+        for (Racket r : list) {
+            jdbc.sql("INSERT INTO racket (code, name, level, reward, faction_id, updated_at) VALUES (?, ?, ?, ?, ?, now())")
+                    .params(r.code(), r.name(), r.level(), r.reward(), r.factionId()).update();
+        }
+    }
+
+    public List<Racket> rackets() {
+        return jdbc.sql("SELECT code, name, level, reward, faction_id FROM racket ORDER BY code")
+                .query((rs, i) -> new Racket(rs.getString("code"), rs.getString("name"), integer(rs, "level"),
+                        rs.getString("reward"), rs.getObject("faction_id") == null ? null : rs.getLong("faction_id")))
+                .list();
+    }
+
+    public java.time.OffsetDateTime racketsAt() {
+        return jdbc.sql("SELECT max(updated_at) FROM racket")
+                .query((rs, i) -> rs.getObject(1, java.time.OffsetDateTime.class)).optional().orElse(null);
+    }
+
+    public java.time.OffsetDateTime itemPricesAt() {
+        return jdbc.sql("SELECT max(updated_at) FROM item_price")
+                .query((rs, i) -> rs.getObject(1, java.time.OffsetDateTime.class)).optional().orElse(null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void saveItemPrices(Map<Long, Map.Entry<String, Long>> items) {
+        jdbc.sql("DELETE FROM item_price").update();
+        items.forEach((id, e) -> jdbc.sql("INSERT INTO item_price (id, name, market_value, updated_at) VALUES (?, ?, ?, now())")
+                .params(id, e.getKey(), e.getValue()).update());
+    }
+
+    /** Item name (lower case) → market value. */
+    public Map<String, Long> itemPrices() {
+        Map<String, Long> out = new HashMap<>();
+        jdbc.sql("SELECT name, market_value FROM item_price WHERE name IS NOT NULL")
+                .query((rs, i) -> Map.entry(rs.getString(1).toLowerCase(Locale.ROOT), rs.getLong(2)))
+                .list().forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
     /** When the territory list was last refreshed (null if never). */
     public java.time.OffsetDateTime territoryInfoAt() {
         return jdbc.sql("SELECT max(updated_at) FROM territory_info")

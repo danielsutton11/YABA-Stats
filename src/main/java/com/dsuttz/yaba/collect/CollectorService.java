@@ -122,6 +122,8 @@ public class CollectorService {
             notes.add(roster(runId, factionIds));
             String terr = refreshTerritoryInfo();
             if (terr != null) notes.add(terr);
+            String rk = refreshRackets();
+            if (rk != null) notes.add(rk);
             if (!rosterOnly) {
                 notes.add(stats(runId, factionIds));
                 notes.add(ffsPhase(runId, factionIds));
@@ -462,6 +464,56 @@ public class CollectorService {
             Thread.currentThread().interrupt();
             return null;
         }
+    }
+
+    /**
+     * Refreshes every racket (one v1 call, every run: levels change) and item market prices (one v1 call,
+     * when over 20 hours old) — used for racket values on the map. Never fails the run.
+     */
+    private String refreshRackets() {
+        try {
+            List<DataRepository.Racket> rk = parseRackets(call("v1:/torn/?selections=rackets"));
+            data.saveRackets(rk);
+            String note = "Rackets " + rk.size();
+            var at = data.itemPricesAt();
+            if (at == null || at.isBefore(java.time.OffsetDateTime.now().minusHours(20))) {
+                var items = parseItemPrices(call("v1:/torn/?selections=items"));
+                if (!items.isEmpty()) { data.saveItemPrices(items); note += " · item prices " + items.size(); }
+            }
+            return note;
+        } catch (TornApiException e) {
+            log.warn("Rackets / items: API error {} {}", e.code(), e.getMessage());
+            return "Rackets failed (" + e.code() + ")";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    static List<DataRepository.Racket> parseRackets(JsonNode j) {
+        List<DataRepository.Racket> out = new ArrayList<>();
+        JsonNode r = j == null ? null : j.path("rackets");
+        if (r == null || !r.isObject()) return out;
+        r.fields().forEachRemaining(e -> {
+            JsonNode v = e.getValue();
+            out.add(new DataRepository.Racket(e.getKey(), v.path("name").asText(null),
+                    v.path("level").isNumber() ? v.get("level").asInt() : null, v.path("reward").asText(null),
+                    v.path("faction").isNumber() && v.get("faction").asLong() > 0 ? v.get("faction").asLong() : null));
+        });
+        return out;
+    }
+
+    static Map<Long, Map.Entry<String, Long>> parseItemPrices(JsonNode j) {
+        Map<Long, Map.Entry<String, Long>> out = new LinkedHashMap<>();
+        JsonNode it = j == null ? null : j.path("items");
+        if (it == null || !it.isObject()) return out;
+        it.fields().forEachRemaining(e -> {
+            try {
+                JsonNode v = e.getValue();
+                out.put(Long.parseLong(e.getKey()), Map.entry(v.path("name").asText(""), v.path("market_value").asLong(0)));
+            } catch (NumberFormatException ignored) { /* not an item id */ }
+        });
+        return out;
     }
 
     static List<DataRepository.TerritoryInfo> parseTerritoryInfo(JsonNode j) {

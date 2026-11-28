@@ -23,9 +23,19 @@ public class TornClient {
         this.props = props;
     }
 
-    /** GET {tornBase}{path} with the key in the Authorization header. Throws TornApiException on any failure. */
+    /**
+     * GET {tornBase}{path} with the key in the Authorization header. A path starting "v1:" goes to API v1
+     * instead (for selections v2 doesn't have yet), with the key as a query parameter as v1 expects.
+     * Throws TornApiException on any failure.
+     */
     public JsonNode get(String path, String key) {
-        String url = props.tornBase() + path + (path.contains("?") ? "&" : "?") + "comment=" + props.comment();
+        String url;
+        if (path.startsWith("v1:")) {
+            String p = path.substring(3), base = props.tornBase().replaceFirst("/v2/?$", "");
+            url = base + p + (p.contains("?") ? "&" : "?") + "key=" + key + "&comment=" + props.comment();
+        } else {
+            url = props.tornBase() + path + (path.contains("?") ? "&" : "?") + "comment=" + props.comment();
+        }
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(20))
                 .header("Accept", "application/json")
