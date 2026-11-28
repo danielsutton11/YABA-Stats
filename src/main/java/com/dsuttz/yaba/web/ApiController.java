@@ -136,6 +136,26 @@ public class ApiController {
         return Map.of("count", list.size());
     }
 
+    /** The sheet pushes its YABA ranks here after each redraw (used by the public territory map). */
+    @PutMapping("/api/ranks")
+    public Map<String, Object> setRanks(@RequestBody List<DataRepository.RankRef> list) {
+        data.saveRanks(list);
+        return Map.of("count", list.size());
+    }
+
+    /**
+     * Public, read-only: YABA factions with their YABA rank and territory count, for the city-map userscript.
+     * No keys, members or stats — only what the sheet already shows publicly about each faction.
+     */
+    @CrossOrigin(origins = "https://www.torn.com")
+    @GetMapping("/public/map")
+    public Map<String, Object> publicMap() {
+        var list = data.mapFactions();
+        var updated = list.stream().map(DataRepository.MapFaction::ranksAt).filter(Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null);
+        return Map.of("updatedAt", updated == null ? "" : updated.toString(), "factions", list);
+    }
+
     // ------------------------------------------------------------------ runs + reports
 
     @PostMapping("/api/runs/yaba")

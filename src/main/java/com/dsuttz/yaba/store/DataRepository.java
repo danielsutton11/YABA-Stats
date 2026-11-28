@@ -16,6 +16,13 @@ public class DataRepository {
 
     public record FactionRef(long id, String type) { }
 
+    /** YABA rank of one faction within its own type, as worked out by the sheet. */
+    public record RankRef(long id, Integer rank, Integer of, Double score) { }
+
+    /** What the public territory map needs per YABA faction (no member data, nothing private). */
+    public record MapFaction(long id, String name, String type, Integer rank, Integer of, Double score,
+                             Integer territories, java.time.OffsetDateTime ranksAt) { }
+
     public record Faction(long id, String name, String type, boolean yaba, Integer sortOrder,
                           Long leaderId, String leaderName, Long coLeaderId, String coLeaderName,
                           Integer memberCount, Integer capacity, OffsetDateTime rosterAt, String rosterError,
@@ -76,6 +83,27 @@ public class DataRepository {
                 ON CONFLICT (id) DO UPDATE SET faction_type =
                     CASE WHEN faction.is_yaba THEN faction.faction_type ELSE EXCLUDED.faction_type END""")
                 .params(id, normType(type)).update();
+    }
+
+    /** Replaces the stored YABA ranks with the sheet's latest (factions not in the list are cleared). */
+    @org.springframework.transaction.annotation.Transactional
+    public void saveRanks(List<RankRef> list) {
+        jdbc.sql("UPDATE faction SET yaba_rank = NULL, yaba_rank_of = NULL, yaba_score = NULL WHERE is_yaba").update();
+        for (RankRef r : list) {
+            jdbc.sql("UPDATE faction SET yaba_rank = ?, yaba_rank_of = ?, yaba_score = ?, ranks_at = now() WHERE id = ?")
+                    .params(r.rank(), r.of(), r.score(), r.id()).update();
+        }
+    }
+
+    public List<MapFaction> mapFactions() {
+        return jdbc.sql("""
+                SELECT id, name, faction_type, yaba_rank, yaba_rank_of, yaba_score, territories, ranks_at
+                FROM faction WHERE is_yaba ORDER BY sort_order NULLS LAST, id""")
+                .query((rs, i) -> new MapFaction(rs.getLong("id"), rs.getString("name"), rs.getString("faction_type"),
+                        integer(rs, "yaba_rank"), integer(rs, "yaba_rank_of"),
+                        rs.getObject("yaba_score") == null ? null : rs.getDouble("yaba_score"),
+                        integer(rs, "territories"), rs.getObject("ranks_at", java.time.OffsetDateTime.class)))
+                .list();
     }
 
     public List<Faction> yabaFactions() {
