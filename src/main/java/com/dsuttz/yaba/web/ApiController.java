@@ -156,6 +156,20 @@ public class ApiController {
         return Map.of("updatedAt", updated == null ? "" : updated.toString(), "factions", list);
     }
 
+    /** Public, read-only: every territory's daily respect, neighbours and sector (public Torn game data). */
+    @CrossOrigin(origins = "https://www.torn.com")
+    @GetMapping("/public/territories")
+    public Map<String, Object> publicTerritories() {
+        Map<String, Object> t = new LinkedHashMap<>();
+        for (var x : data.territoryInfo()) {
+            Map<String, Object> e = new LinkedHashMap<>();
+            e.put("s", x.sector()); e.put("r", x.respect()); e.put("n", x.neighbors());
+            t.put(x.code(), e);
+        }
+        var at = data.territoryInfoAt();
+        return Map.of("updatedAt", at == null ? "" : at.toString(), "territories", t);
+    }
+
     // ------------------------------------------------------------------ runs + reports
 
     @PostMapping("/api/runs/yaba")

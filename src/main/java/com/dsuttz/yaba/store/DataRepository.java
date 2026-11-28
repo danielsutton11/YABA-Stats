@@ -85,6 +85,38 @@ public class DataRepository {
                 .params(id, normType(type)).update();
     }
 
+    public record TerritoryInfo(String code, Integer sector, Integer size, Integer density, Integer slots,
+                                Integer respect, List<String> neighbors) { }
+
+    /** When the territory list was last refreshed (null if never). */
+    public java.time.OffsetDateTime territoryInfoAt() {
+        return jdbc.sql("SELECT max(updated_at) FROM territory_info")
+                .query((rs, i) -> rs.getObject(1, java.time.OffsetDateTime.class)).optional().orElse(null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void saveTerritoryInfo(List<TerritoryInfo> list) {
+        jdbc.sql("DELETE FROM territory_info").update();
+        for (TerritoryInfo t : list) {
+            jdbc.sql("""
+                    INSERT INTO territory_info (code, sector, size, density, slots, respect, neighbors, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, now())""")
+                    .params(t.code(), t.sector(), t.size(), t.density(), t.slots(), t.respect(),
+                            t.neighbors() == null ? null : String.join(",", t.neighbors()))
+                    .update();
+        }
+    }
+
+    public List<TerritoryInfo> territoryInfo() {
+        return jdbc.sql("SELECT code, sector, size, density, slots, respect, neighbors FROM territory_info ORDER BY code")
+                .query((rs, i) -> {
+                    String n = rs.getString("neighbors");
+                    return new TerritoryInfo(rs.getString("code"), integer(rs, "sector"), integer(rs, "size"),
+                            integer(rs, "density"), integer(rs, "slots"), integer(rs, "respect"),
+                            n == null || n.isBlank() ? List.of() : List.of(n.split(",")));
+                }).list();
+    }
+
     /** Replaces the stored YABA ranks with the sheet's latest (factions not in the list are cleared). */
     @org.springframework.transaction.annotation.Transactional
     public void saveRanks(List<RankRef> list) {

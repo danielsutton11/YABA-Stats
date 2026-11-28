@@ -120,6 +120,8 @@ public class CollectorService {
         try {
             pool.reload();
             notes.add(roster(runId, factionIds));
+            String terr = refreshTerritoryInfo();
+            if (terr != null) notes.add(terr);
             if (!rosterOnly) {
                 notes.add(stats(runId, factionIds));
                 notes.add(ffsPhase(runId, factionIds));
@@ -430,6 +432,52 @@ public class CollectorService {
         int div = r.path("division").asInt(0);
         String[] roman = {"", "I", "II", "III", "IV", "V"};
         return div > 0 && div < roman.length && !name.equalsIgnoreCase("Unranked") ? name + " " + roman[div] : name;
+    }
+
+    /**
+     * Refreshes every territory's details (respect, neighbours, sector…) from /torn/territory when the stored
+     * copy is over 20 hours old. A failure here never fails the run. Returns a note for the run message, or null.
+     */
+    private String refreshTerritoryInfo() {
+        var at = data.territoryInfoAt();
+        if (at != null && at.isAfter(java.time.OffsetDateTime.now().minusHours(20))) return null;
+        try {
+            List<DataRepository.TerritoryInfo> all = new ArrayList<>();
+            int offset = 0;
+            for (int page = 0; page < 60; page++) {
+                JsonNode j = call("/torn/territory?limit=250&offset=" + offset);
+                List<DataRepository.TerritoryInfo> got = parseTerritoryInfo(j);
+                all.addAll(got);
+                boolean more = j.path("_metadata").path("links").path("next").isTextual();
+                if (got.isEmpty() || !more) break;
+                offset += got.size();
+            }
+            if (all.isEmpty()) return "Territory list: none returned";
+            data.saveTerritoryInfo(all);
+            return "Territory list " + all.size();
+        } catch (TornApiException e) {
+            log.warn("Territory list: API error {} {}", e.code(), e.getMessage());
+            return "Territory list failed (" + e.code() + ")";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    static List<DataRepository.TerritoryInfo> parseTerritoryInfo(JsonNode j) {
+        List<DataRepository.TerritoryInfo> out = new ArrayList<>();
+        JsonNode t = j == null ? null : j.path("territory");
+        if (t == null || !t.isArray()) return out;
+        for (JsonNode n : t) {
+            String code = n.path("id").asText(null);
+            if (code == null || code.isBlank()) continue;
+            List<String> nb = new ArrayList<>();
+            n.path("neighbors").forEach(x -> nb.add(x.asText()));
+            java.util.function.Function<String, Integer> i = k -> n.path(k).isNumber() ? n.get(k).asInt() : null;
+            out.add(new DataRepository.TerritoryInfo(code, i.apply("sector"), i.apply("size"), i.apply("density"),
+                    i.apply("slots"), i.apply("respect"), nb));
+        }
+        return out;
     }
 
     /** Territories held: v2 returns {"territory": [...]}; also accepts an id-keyed object. Null if absent. */
