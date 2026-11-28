@@ -476,8 +476,15 @@ public class CollectorService {
             data.saveRackets(rk);
             String note = "Rackets " + rk.size();
             var at = data.itemPricesAt();
-            if (at == null || at.isBefore(java.time.OffsetDateTime.now().minusHours(20))) {
+            if (at == null || at.isBefore(java.time.OffsetDateTime.now().minusHours(20)) || !data.itemPrices().containsKey("points")) {
                 var items = parseItemPrices(call("v1:/torn/?selections=items"));
+                // points aren't an item: price them at the cheapest points-market listing ("500x Points" rackets)
+                try {
+                    Long pt = cheapestPoint(call("v1:/market/?selections=pointsmarket"));
+                    if (pt != null) items.put(-1L, Map.entry("Points", pt));
+                } catch (TornApiException e) {
+                    log.warn("Points market: API error {} {}", e.code(), e.getMessage());
+                }
                 if (!items.isEmpty()) { data.saveItemPrices(items); note += " · item prices " + items.size(); }
             }
             return note;
@@ -501,6 +508,18 @@ public class CollectorService {
                     v.path("faction").isNumber() && v.get("faction").asLong() > 0 ? v.get("faction").asLong() : null));
         });
         return out;
+    }
+
+    /** Lowest price per point among the points-market listings, or null if there are none. */
+    static Long cheapestPoint(JsonNode j) {
+        JsonNode pm = j == null ? null : j.path("pointsmarket");
+        if (pm == null || !(pm.isObject() || pm.isArray())) return null;
+        Long best = null;
+        for (JsonNode l : pm) {
+            long cost = l.path("cost").asLong(0);
+            if (cost > 0 && (best == null || cost < best)) best = cost;
+        }
+        return best;
     }
 
     static Map<Long, Map.Entry<String, Long>> parseItemPrices(JsonNode j) {
