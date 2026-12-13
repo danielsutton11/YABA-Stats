@@ -14,5 +14,6 @@ public record YabaProperties(
         int ffsPerSecond,
         String nightlyCron,
         String zone,
-        String comment) {
+        String comment,
+        String mapTokens) {
 }

@@ -27,3 +27,5 @@ yaba:
   nightly-cron: ${NIGHTLY_CRON:0 0 1 * * *}
   zone: ${YABA_ZONE:Europe/London}
   comment: yaba-stats
+  # Tokens for the city-map userscript (comma-separated, any one works). /public/** refuses requests without one.
+  map-tokens: ${YABA_MAP_TOKENS:}
